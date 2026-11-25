@@ -1,0 +1,8 @@
+# Offline analysis (always required)
+numpy>=1.24
+matplotlib>=3.7
+PyYAML>=6.0
+
+# Solver path only — PyAEDT's current distribution name.
+# The import name is ansys.aedt.core; the old top-level "pyaedt" module no longer exists.
+# ansys-aedt-core>=0.9

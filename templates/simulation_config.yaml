@@ -1,0 +1,49 @@
+# One round's sweep definition. Copy to the project and edit per round.
+# Every candidate here becomes one solve; keep the list short and reasoned.
+round: 22
+title: "leave the wo knob — feed and taper geometry"
+baseline: R20_D08u05_ds0025          # read-only; do not solve
+grade_for_screening: screen
+grade_for_finalists: strict
+discrete_check: [baseline, finalists]
+
+# Parameters are passed to the model script as --<name> <value>. The baseline
+# values are the complete set; a candidate only lists what differs.
+baseline_args:
+  feed-w: 1.60
+  len-scale: 0.90
+  dl1: -1.636
+  dl2: -0.457
+  dl3: -0.866
+  taper-feed: 1.30
+  taper-mid: 2.345
+  sec1-w: 1.48
+  sec3-w: 2.25
+  sec1-wo: 0.6431
+  sec2-wo: 2.2910
+  sec3-wo: 4.0130
+
+candidates:
+  - tag: R22_fw150
+    hypothesis: "narrower feed raises feed-line impedance → relief for S11 near 2.1 GHz"
+    expect: {metric: s11w, delta_db: +0.15, noise_db: 0.11}
+    args: {feed-w: 1.50}
+  - tag: R22_fw170
+    hypothesis: "wider feed lowers impedance → check whether S11 penalty comes from the launch"
+    expect: {metric: s11w, delta_db: -0.15}
+    args: {feed-w: 1.70}
+  - tag: R22_tf120
+    hypothesis: "shorter feed taper reduces series reactance at the launch"
+    expect: {metric: s11w, delta_db: +0.10}
+    args: {taper-feed: 1.20}
+
+stop_conditions:
+  - "two consecutive candidates move the binding metric by less than 0.10 dB"
+  - "any candidate pushes bandwidth below 2600 MHz"
+  - "the remaining gap needs a structural change, not a dimension"
+
+budget:
+  screen_solves: 6
+  strict_solves: 2
+  discrete_bands: 6
+  max_wall_clock_hours: 6

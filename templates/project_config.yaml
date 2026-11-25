@@ -1,0 +1,135 @@
+# Generic project config for hfss-simulation-optimization.
+# Copy this file, fill in the blocks, and keep the *definitions* section honest:
+# every threshold downstream assumes them.
+project: my-device
+schema: 1
+design_family: coupled_line_3section_directional_coupler   # free text, for humans
+units: mm
+
+paths:
+  workspace: C:/path/to/workspace          # absolute; everything else is relative
+  s4p_dir: out
+  s4p_pattern: "s4p_{tag}.s4p"
+  project_pattern: "out/StageC_{tag}.aedt"
+  results_pattern: "out/StageC_{tag}.aedtresults"
+  profile_glob: "out/StageC_{tag}.aedtresults/Coupler.results/*.profile"
+  npz_pattern: "out/disc_{tag}_hf_data.npz"
+  model_script: stage_c_term.py            # parameterised model+solve script
+  archive_dir: my-project                 # project archive directory
+
+# --- port map: VERIFY BEFORE ANY THRESHOLD --------------------------------
+ports:
+  count: 4
+  z0_ohm: 50
+  input: 1
+  coupled: 2
+  through: 3
+  isolated: 4
+  note: "S21 = coupled (coupling level), S41 = isolated. D = S21 - S41."
+
+roles:
+  coupling: [2, 1]
+  through: [3, 1]
+  isolation: [4, 1]
+  return_loss: [1, 1]
+
+# --- metric definitions ----------------------------------------------------
+metrics:
+  window: {lo_ghz: 0.8, hi_ghz: 2.5}
+  band_window: {lo_ghz: 0.8, hi_ghz: 2.5}
+  targets_core:
+    A: {metric: coupling, lo_db: -9.0, hi_db: -3.0, window: [0.8, 2.5]}
+    B: {metric: directivity, min_db: 15.0, window: [0.8, 2.8]}
+    C: {metric: coupling, lo_db: -7.0, hi_db: -5.0, window: [0.8, 2.5]}
+  tighter_counts:
+    tA: {metric: coupling, lo_db: -7.5, hi_db: -4.5, window: [0.8, 2.5]}
+    tB: {metric: coupling, lo_db: -8.5, hi_db: -3.5, window: [0.8, 2.8], also_directivity_min_db: 15.0}
+    tC: {metric: coupling, lo_db: -7.0, hi_db: -5.0, window: [0.8, 2.5]}
+  band:
+    rule: coupling_level_and_min_directivity
+    coupling_level_db: -9.0
+    directivity_min_db: 15.0
+  margins:
+    nominal_db: [-7.0, -5.0]
+    strict_db: [-6.70, -5.30]
+  probes_ghz: [0.88, 2.10, 2.12, 2.23]
+  focus_bands_ghz: [[2.00, 2.20]]
+
+# --- acceptance thresholds -------------------------------------------------
+targets:
+  ripple_le_db: 1.40
+  dmin_ge_db: 18.0
+  s11_max_le_db: -20.0
+  s41_max_le_db: -25.0
+  margin_ge_db: 0.30
+  band_ge_mhz: 2600.0
+  violations_max: {A: 0, B: 0, C: 0}
+
+# --- grades ---------------------------------------------------------------
+grades:
+  screen: {max_delta_s: 0.005, min_converged_passes: 3, max_passes: 34,
+           f_start_ghz: 0.1, f_stop_ghz: 3.2, n_points: 311,
+           solution_type: Terminal, sweep: Interpolating}
+  strict: {max_delta_s: 0.0025, min_converged_passes: 3, max_passes: 34,
+           f_start_ghz: 0.1, f_stop_ghz: 3.2, n_points: 311,
+           solution_type: Terminal, sweep: Interpolating}
+  discrete_check:
+    bands_ghz: [[0.83, 0.93], [2.08, 2.18], [2.20, 2.30]]
+    step_ghz: 0.01
+    points: 11
+    sweep: Discrete
+    mesh: reuse
+
+# --- process --------------------------------------------------------------
+process:
+  copper_mm: 0.035
+  layer_metal_gap_mm: 0.300
+  min_lateral_gap_mm: 0.15
+
+# --- geometry -------------------------------------------------------------
+geometry:
+  parameters:
+    w: {unit: mm, meaning: "conductor width"}
+    wo: {unit: mm, meaning: "top conductor lateral centre offset; c = wo - w"}
+    dl1: {unit: mm, meaning: "section-1 length increment"}
+    dl2: {unit: mm, meaning: "section-2 length increment"}
+    dl3: {unit: mm, meaning: "section-3 length increment"}
+    feed_w: {unit: mm, meaning: "feed line width"}
+    taper_feed: {unit: mm, meaning: "feed-to-section taper length"}
+    taper_mid: {unit: mm, meaning: "inter-section taper length"}
+    len_scale: {unit: "-", meaning: "global length multiplier"}
+  layers: {z_top_conductor: 1.635, z_bottom_conductor: 1.970, copper_thickness: 0.035}
+  derived:
+    signed_spacing: "c_i = wo_i - w_i"
+    layer_metal_gap: "z_bottom - z_top - copper_thickness"
+  baseline_total_length_mm: 81.732
+  section_lengths_mm: [21.044, 22.061, 21.337]
+  width_mm: 1.48
+  sec1_width_mm: 1.48
+  sec3_width_mm: 2.25
+
+# --- baselines ------------------------------------------------------------
+baselines:
+  chain: []
+  frozen: []            # read-only tags; runner refuses to overwrite
+  protected: []         # extra finals to keep (e.g. Pareto); same refusal, not part of the chain
+  current: ""           # must exist in BASELINES.json and on disk
+  rule: "never overwrite a frozen tag; new candidates get their own tag"
+
+# --- solver recovery ------------------------------------------------------
+runner:
+  kill_before_solve: true
+  stale_globs: ["*.aedt.lock", "*.aedt.auto", "*.aedtresults", "*.aedt", "*.pyaedt", "*.s4p"]
+  retries: 3
+  retry_sleep_s: 20
+  solve_timeout_s: 7200
+
+# --- optional: Pareto objectives (name/dir/tol) ----------------------------
+pareto:
+  objectives:
+    - {name: ripple, dir: min, tol: 0.01}
+    - {name: dmin, dir: max, tol: 0.01}
+    - {name: s11w, dir: min, tol: 0.01}
+    - {name: s41w, dir: min, tol: 0.01}
+    - {name: margin_nominal, dir: max, tol: 0.01}
+    - {name: band, dir: max, tol: 1.0}

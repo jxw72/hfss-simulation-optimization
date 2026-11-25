@@ -1,0 +1,22 @@
+# generated artefacts (reproducible)
+_out/
+demo_report.md
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# solver output - never commit geometry or S-parameter blobs
+*.aedt
+*.aedtresults/
+*.aedt.lock
+*.aedt.auto
+*.pyaedt/
+*.s4p
+*.npz
+*.zip
+
+# os
+Thumbs.db
+.DS_Store
