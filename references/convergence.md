@@ -83,3 +83,29 @@ sweep, mesh reused from the strict solve (copy `.aedt` + `.aedtresults`).
 Measured on the R21 set: max|ΔS21| 0.0004 / 0.0019 / 0.0002 dB, max|ΔD| 0.004 /
 0.014 / 0.000 dB — i.e. interpolation was not a factor at these bands. That is a
 result about the *sweep*, not a proof of mesh independence.
+
+### Why the comparison is meaningful at all
+
+The strict sweep in `stage_c_term.py` is created with `sweep_type="Interpolating"`
+(311 points interpolated from the adaptively solved frequencies), while the
+re-check creates `sweep_type="Discrete"` at the same 11 frequencies. So the same
+frequency grid is exactly what makes the test valid: both solutions exist at those
+points, one interpolated, one solved. The 11 points land on the 311-point grid to
+0.000 MHz for all nine R21 bands (checked round 22) — that is not a coincidence to
+be "fixed", it is the intended design.
+
+Two consequences worth stating in a report:
+
+* a Discrete re-check at the *nodes* tests the interpolating sweep's error, and
+  cannot reveal an error between nodes;
+* it still reuses the mesh, so it says nothing about discretization error — an
+  independent re-adapt (~12 min/band) is the only thing that does.
+
+The export path matters as well: in this PyAEDT version
+`post.export_touchstone` no longer exists on `PostProcessorHFSS`, so
+`discrete_check.py` falls back to
+`get_solution_data(..., setup_sweep_name="Setup1 : <tag>")` and writes the npz.
+If that string named the wrong sweep, the fallback would return empty data rather
+than silently substituting the interpolating one — the log line
+`export attempts: [('get_solution_data -> npz', True)]` is therefore evidence that
+the named Discrete sweep was read.

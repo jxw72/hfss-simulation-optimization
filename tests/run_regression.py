@@ -190,6 +190,34 @@ def check_geometry(cfg: str, tmp: str, geom: str) -> bool:
     return ok
 
 
+def check_geometry_log(tmp: str) -> bool:
+    """The build-log parser must read the format stage_c_term.py actually prints.
+
+    Round 22 found that LOG_SEC_RE matched none of these lines, so every
+    `geometry_check.py --log` cross-check had silently passed on empty data, and that
+    section 3 omits the `gap=` field entirely.
+    """
+    sample = (
+        "PyAEDT INFO: sec3 -> w=2.250 wo=4.013 (upper strip spans y 2.888..5.138)\n"
+        "PyAEDT INFO: sec2 -> w=2.106 wo=2.291 L=22.061 (upper strip spans y 1.238..3.344, gap=0.185)\n"
+        "PyAEDT INFO: sec1 -> w=1.480 wo=0.643 (upper strip spans y -0.097..1.383, gap=-0.837)\n"
+        "PyAEDT INFO: built Ltot=81.732\n")
+    path = os.path.join(tmp, "build_sample.log")
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(sample)
+    import geometry_check as gc
+    got = gc.parse_log_full(path)
+    gaps = gc.parse_log(path)
+    ok = (len(got) == 3
+          and abs(got[1]["w"] - 1.480) < 1e-9 and abs(got[1]["wo"] - 0.6431) < 1e-4
+          and abs(got[2]["wo"] - 2.2910) < 1e-9 and abs(got[2]["gap"] - 0.185) < 1e-9
+          and got[3]["gap"] is None and abs(got[3]["wo"] - 4.0130) < 1e-9
+          and sorted(gaps) == [1, 2])
+    record("build-log parser: 3 sections, sec3 has no gap field", ok,
+           f"{len(got)} sections, gaps={gaps}")
+    return ok
+
+
 def check_pareto(cfg: str, tmp: str) -> bool:
     out = os.path.join(tmp, "pareto.json")
     p = run("pareto.py", "--config", cfg, "--json", out,
@@ -277,6 +305,69 @@ def check_discrete_attribution(disc: str, legacy: str) -> bool:
     return ok
 
 
+def check_margin_algebra(cfg: str) -> bool:
+    """m_up, m_low and m7 must be one consistent set, and m5 = m7 - 0.30.
+
+    The round-21 report quoted a single margin and, for one candidate, the wrong
+    frequency for the worst S41. This check locks the arithmetic: -7/-5 is the
+    original window, m7 = min(m_up, m_low) is the acceptance number, and the
+    strict 0.30 dB requirement is exactly m7 >= 0.30 (equivalently m5 >= 0).
+    """
+    import metrics
+    cfgd = metrics.load_config(cfg)
+    ok = True
+    details = []
+    for tag in ("R20_D08u05_ds0025", "R21_c1_ds0025", "R21_c2_ds0025"):
+        r = metrics.analyse(cfgd, tag)
+        m_up, m_low, m7 = r["margin_nominal_up"], r["margin_nominal_low"], r["margin_nominal"]
+        e1 = abs(m_up - (-5.0 - r["s21max"]))
+        e2 = abs(m_low - (r["s21min"] + 7.0))
+        e3 = abs(m7 - min(m_up, m_low))
+        e4 = abs(r["margin_strict"] - (m7 - 0.30))
+        # analyse() rounds the margins to 4 decimals, so allow 2e-4 here
+        good = max(e1, e2, e3, e4) < 2e-4
+        ok = ok and good
+        details.append("%s m7=%+.4f(%s) m5=%+.4f" % (
+            tag, m7, "upper" if m_up < m_low else "lower", r["margin_strict"]))
+    record("margin algebra m7 = min(-5-S21max, S21min+7), m5 = m7-0.30", ok,
+           "; ".join(details))
+    return ok
+
+
+def check_discrete_worst(cfg: str, tmp: str) -> bool:
+    """Worst S41 must come from the measured points, with its frequency.
+
+    Two facts the round-22 correction depends on: D08u05's worst S41 sits at
+    0.88 GHz, and c1 has a mid-band point at 2.11 GHz that is a tie with 0.88
+    (0.003 dB apart) -- so quoting only 0.88 GHz for c1 was misleading.
+    """
+    js = os.path.join(tmp, "disc_worst.json")
+    p = run("discrete_worst.py", "--dir", os.path.join(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(cfg)))), "out"), "--pattern", "disc_R21d_*",
+        "--config", cfg, "--json", js)
+    if p.returncode != 0:
+        return record("discrete worst-S41 from measured points", False, p.stderr[-300:])
+    rows = {os.path.basename(r["file"]): r for r in load_json(js)}
+    def pick(tag, band):
+        for k, v in rows.items():
+            if tag in k and band in k:
+                return v
+        return None
+    d_lo = pick("R20_D08u05_ds0025", "_lo")
+    c_lo, c_mid = pick("R21_c1_ds0025", "_lo"), pick("R21_c1_ds0025", "_mid")
+    ok = bool(d_lo and c_lo and c_mid)
+    detail = ""
+    if ok:
+        ok = (abs(d_lo["at_s41"] - 0.88) < 0.02 and abs(d_lo["worst_s41"] + 24.398) < 0.02)
+        tie = abs(c_lo["worst_s41"] - c_mid["worst_s41"])
+        ok = ok and tie < 0.01 and abs(c_mid["at_s41"] - 2.11) < 0.02
+        detail = ("D08u05 lo %.3f@%.2f; c1 lo %.3f@%.2f vs mid %.3f@%.2f (tie %.3f dB)" % (
+            d_lo["worst_s41"], d_lo["at_s41"], c_lo["worst_s41"], c_lo["at_s41"],
+            c_mid["worst_s41"], c_mid["at_s41"], tie))
+    record("discrete worst S41 carries its frequency (0.88 GHz and the 2.11 GHz tie)", ok, detail)
+    return ok
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -297,9 +388,11 @@ def main() -> int:
         check_env(cfg, tmp)
         check_touchstone(cfg, tmp)
         check_metrics(cfg, tmp)
+        check_margin_algebra(cfg)
         check_convergence(cfg, tmp)
         check_passive(cfg, tmp)
         check_geometry(cfg, tmp, geom)
+        check_geometry_log(tmp)
         check_pareto(cfg, tmp)
         check_sensitivity(cfg, tmp)
         if os.path.exists(golden):
@@ -307,6 +400,7 @@ def main() -> int:
         if os.path.exists(disc):
             check_report(cfg, tmp, geom, disc)
             check_discrete_attribution(disc, os.path.join(ws, "out", "r20_disc.json"))
+            check_discrete_worst(cfg, tmp)
         check_plot(cfg, tmp)
         check_state(cfg)
 

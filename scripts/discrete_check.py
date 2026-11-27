@@ -89,7 +89,7 @@ def load_metrics(path):
     return f, s21, s41
 
 
-def ensure_sweep(hfss, tag, start, stop, num):
+def ensure_sweep(hfss, tag, start, stop, num, only=False):
     names = [s.name for s in hfss.setups[0].sweeps]
     if tag in names:
         return hfss.setups[0].get_sweep(tag)
@@ -97,6 +97,17 @@ def ensure_sweep(hfss, tag, start, stop, num):
         setup="Setup1", unit="GHz", start_frequency=start, stop_frequency=stop,
         num_of_freq_points=num, name=tag, sweep_type="Discrete",
         save_fields=False, interpolation_tol=0.1)
+    if only:
+        # A fresh-mesh run has no solved data, so leaving the wide interpolating
+        # sweep in place would make `analyze_setup` solve 311 points before the
+        # 11 we asked for. Keep only the discrete sweep.
+        for name in names:
+            if name != tag:
+                try:
+                    hfss.setups[0].delete_sweep(name)
+                    print("dropped sweep:", name)
+                except Exception as exc:  # noqa: BLE001
+                    print("drop sweep failed:", name, str(exc)[:80])
     return sw
 
 
@@ -142,6 +153,9 @@ def main():
     ap.add_argument("--num", type=int, default=11)
     ap.add_argument("--tag", default="Disc1")
     ap.add_argument("--reference", required=True)
+    ap.add_argument("--only-sweep", action="store_true",
+                    help="delete the project's other sweeps so only the discrete "
+                         "band is solved (use on fresh-mesh runs)")
     args = ap.parse_args()
 
     for ext in (".lock",):
@@ -156,7 +170,8 @@ def main():
     hfss = _aedt()(project=os.path.abspath(args.work), design="Coupler",
                 version="2024.2", non_graphical=True, new_desktop=True,
                 close_on_exit=False)
-    sw = ensure_sweep(hfss, args.tag, args.start, args.stop, args.num)
+    sw = ensure_sweep(hfss, args.tag, args.start, args.stop, args.num,
+                      only=args.only_sweep)
     print("setups:", [s.name for s in hfss.setups]); print("sweep:", sw.name if hasattr(sw, "name") else args.tag,
           "freqs:", [round(v, 3) for v in (sw.frequencies if hasattr(sw, "frequencies") else [])])
     ok = hfss.analyze_setup("Setup1")

@@ -107,3 +107,36 @@ cleanup took 46 GB → 8 GB by keeping 7 result sets out of 66.
 Almost always a units or window mismatch: metrics in dB vs linear, or a window
 of 0.8–2.5 vs 0.8–2.8 GHz. `report_generator.py` reads the window from the
 config; if a hand-written report disagrees, the report is wrong.
+
+## 12. A geometry log check that passes while parsing nothing
+
+Symptom: `geometry_check.py --log out/x.log` reports agreement, but the markdown
+table has no rows, or `parse_log()` returns `{}`.
+
+Cause: the log lines were rewritten without updating `LOG_SEC_RE`, so the regex
+matched nothing and "no disagreement" was read as "agree". Round 22 found the
+regex still expecting `sec1 wo=0.643 gap=-0.837` whereas `stage_c_term.py` prints
+`sec1 -> w=1.480 wo=0.643 (upper strip spans y -0.097..1.383, gap=-0.837)`.
+Section 3 prints **no** `gap=` field at all, so that group has to be optional.
+
+Fix: `LOG_SEC_RE` in `geometry_check.py` (v1.2) and `parse_log_full()`, which
+keeps `w`/`wo` per section. Check the count — three sections or it failed — and
+use `w`/`wo` (recompute `c = wo - w`) rather than trusting the printed gap.
+
+Note the adjacent trap: a batch can have the right `Ltot` (81.732 mm) and the
+wrong `wo`, because `wo` does not enter the length. Assert the three
+`sec N -> w=... wo=...` lines when launching a batch; a length guard alone will
+not catch it (two round-22 batches were solved on wrong geometry this way).
+
+## 13. Two shells at once: `CreateFileMapping ... Win32 error 5`
+
+Symptom: every `ops_bash` call fails instantly with
+`fatal error - CreateFileMapping S-1-5-21-...-1001.1, Win32 error 5`
+(`EXECUTOR_UNAVAILABLE`), while `pwsh` still works.
+
+Cause: a leftover bash/cygwin process from an earlier background job still holds
+the shared-memory mapping. Two concurrent executor calls collide.
+
+Fix: kill the stale shell processes, then run one shell at a time — a background
+solver job and a foreground command must not overlap. Recovery of the solve job
+itself is `hfss_runner.py`'s clean-tag sequence, not a retry.

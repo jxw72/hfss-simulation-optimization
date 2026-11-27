@@ -108,6 +108,10 @@ credible.
 `margin_nominal` (window [−7, −5], "m7") and `margin_strict` ([−6.7, −5.3],
 "m5") differ by up to 0.4 dB on the same data. The project's historic "0.208 dB"
 number is m7. Mixing the two makes a failing design look like a passing one.
+The relation is exact, not approximate: shifting both bounds by +0.30 dB shifts
+both sides by 0.30 dB, so `m5 = m7 − 0.30` and `m7 ≥ 0.30 ⇔ m5 ≥ 0`. Never
+subtract 0.30 twice (that produced the round-21 claim "margin 0.208 − 0.30 =
+−0.09, fails", which is right only when read as m5).
 
 ## L14. A 0.30 dB two-sided margin and a 1.40 dB ripple target are incompatible here [verified]
 
@@ -145,6 +149,84 @@ adaptive mesh: max|ΔS21| = 0.0002–0.0019 dB. That bounds *frequency-interpola
 error only. An independent mesh (re-adapt per band, ~12 min/band) is the only
 thing that bounds discretization error, and it was not run.
 
+## L19. A "worst point" can be a tie, and the tie is the finding [verified]
+
+`R21_c1` was reported with worst S41 at 0.88 GHz. Recomputed from the measured
+discrete points, the 2.08–2.18 GHz band peaks at −24.440 dB @ 2.11 GHz against
+−24.437 dB @ 0.88 GHz: 0.003 dB apart, i.e. a tie, and the interpolated argmax
+lands at 2.11 GHz. Quoting only 0.88 GHz implied one isolated low-frequency
+bottleneck; the truth is a flat-topped S41 with two equal humps, and any fix has
+to move both. Rule: print the value *and* its frequency, and when two points are
+within ~0.01 dB call it a tie instead of naming one.
+
+## L20. wo1 up = less plan-view overlap, so do not call it "more coupling" [verified]
+
+`c = wo − w`; increasing `wo1` moves the upper strip outward, reducing the
+section-1 overlap (base c1 = −0.8369 mm, `wo1 +0.020` → −0.8169 mm). Measured
+effect of `wo1 +0.020` was **less** coupling on the low side (S21min −6.830 →
+−6.907 dB), i.e. the opposite of "more overlap = more coupling" hand-waving.
+Per-section overlap acts on the local even/odd admittance and on the port
+transition, not as a simple area knob.
+
+## L21. Screen-to-strict gain is not linear in dB [verified]
+
+`R21_w1p` gained +0.146 dB of Dmin at screen (ds 0.005) and only −0.006 dB at
+strict; the same comparison for other candidates differed by up to 0.168 dB of
+relative gain. Ranking from screen data is usable; magnitudes are not. Any
+decision that depends on <0.15 dB must be re-solved strict.
+
+## L22. Pay a length change back where it does not confound the answer [verified]
+
+Shortening `taper_feed` by Δ makes the structure Δ shorter. Rounds 18–19 paid it
+back by shrinking the coupled sections (`--dl`), which also changes their
+electrical length — so a screen result mixed "transition geometry" with "section
+length". Round 22 added `--feed-l` and keeps `FEED_L + TAPER_FEED = 6.300` mm,
+holding Ltot and all three section lengths fixed. When the hypothesis is about the
+transition itself, use the feed-lead payback; when it is about total length, use
+the section payback — and say which one was used, because the two produce
+different ripple patterns.
+
+## L23. `feed_w` had never actually been swept [verified]
+
+All 112 `--feed-w` occurrences in rounds 9–21 are the value 1.60 mm: the parameter
+existed but was never a variable, and the round-19 "feed" work was `taper_feed`
+only (1.30 vs 2.10). So "feed optimisation was tried and failed" was never true —
+it was never tried. Historical `taper_feed` evidence (screen grade, ds 0.005,
+`R19_tf130` vs `R19_tf210`, same taper-mid 2.345): shorter taper gave S11 −0.53 dB,
+S41 −0.66 dB, Dmin +0.49 dB, ripple −0.054 dB, bandwidth −26 MHz. That is a real
+0.5 dB-class effect and the reason round 22 starts here.
+
+---
+
+## L24. A parser that matches nothing is indistinguishable from a pass [verified]
+
+`geometry_check.py --log` compared the build log with its own geometry JSON. Its
+`LOG_SEC_RE` expected `sec1 wo=0.643 gap=-0.837`; the builder actually prints
+`sec1 -> w=1.480 wo=0.643 (upper strip spans y -0.097..1.383, gap=-0.837)`. The
+regex matched nothing, `parse_log` returned `{}`, and every audit reported
+"agree" because there was nothing to disagree with. Round 22 only caught it
+because the audit was run on a fresh log and printed an empty table.
+
+Two rules follow: (a) every parser must assert the **count** of parsed items
+(`len(got) == 3`), and (b) a silent `{}` is a failure, not "no data". The suite
+now carries `check_geometry_log` with a literal sample of the real line,
+including section 3 — which has **no `gap=` field at all**, so that group must be
+optional.
+
+## L25. Total length being right does not mean the geometry is right [verified]
+
+Round 22 launched two batches whose `Ltot` was exactly 81.732 mm while the
+*geometry* was wrong: the first omitted `--taper-feed 1.30` (default 1.67 gives
+`Ltot=82.472`, caught by the length guard), the second omitted
+`--sec1-wo/--sec2-wo/--sec3-wo`, so the sections were built at the script's
+defaults `wo = 0.613 / 2.291 / 4.143` instead of `0.6431 / 2.2910 / 4.0130`.
+`Ltot` stayed 81.732 because `wo` does not enter the length — both batches were
+plausible-looking solves of the *wrong* device.
+
+The guard must assert the accepted geometry line by line (`grep -c` over the
+three `sec N -> w=... wo=...` lines must be 3), not the total length.
+`r22_geom.py` now does that and records `frozen_ok` per section.
+
 ---
 
 ## Anti-lessons (things that looked like lessons and are not)
@@ -154,3 +236,34 @@ thing that bounds discretization error, and it was not run.
 * "Strict grade is too slow, screen is enough for ranking" — ranking yes,
   deciding no; the error is systematic, not random, so it does not average out.
 * "The solver reports DeltaS 0.0021, so the mesh is fine" — that is one pass.
+
+---
+
+## L26. `feed_w` is a trade between the two isolation minima, not a free win [verified]
+
+Widening the feed from 1.60 to 1.65 mm moves the worst isolation from 2.10 GHz
+back to 0.88 GHz: S41@2.10 improves by 0.147 dB, Dmin@2.12 improves by 0.157 dB,
+but S41@0.88 degrades by 0.051 dB and the bandwidth loses 1.7 MHz. Narrowing to
+1.55 mm loses everywhere (Dmin −0.248 dB, S11 +0.158 dB worse). So "the worst
+S41 moved" is an *exchange*, and a single-number report hides which minimum got
+worse. Always print both minima and their frequencies (see `discrete_worst.py`).
+
+## L27. Response edges saturate; the middle of the curve is where the dB are [verified]
+
+`taper_feed` 1.20 and 1.40 (with `feed_l` 5.10 / 4.90 keeping the total length)
+both land inside ±0.05 dB of the 1.30 baseline on every metric. Yet the same
+knob from 1.67 to 1.30 was worth 0.53 dB of S11 and 0.49 dB of Dmin back in
+round 19. The effect lives at the *steep* part of the response, and once we are
+on the flat part, ±0.05 mm steps are below the noise floor. Two consequences:
+never extrapolate "taper matters" into "taper always matters", and do not spend
+strict solves on a knob whose local slope is 0.
+
+## L28. Combining two knobs is only additive when the mechanisms are disjoint [verified]
+
+`feed_w` 1.65 alone gives Dmin +0.157 and S41@0.88 +0.051 worse; the c1 side
+shift alone gives Dmin −0.150 and S41@0.88 0.039 better. Their sum would predict
++0.007 dB of Dmin, the solve gives +0.101, and both isolation minima end up at
+or better than the baseline. The gain came from the two mechanisms paying for
+each other at *different frequencies*, not from adding dB. Prediction rule: add
+the numbers only when the two knobs move different frequency bands; when they
+overlap, run the combination and check both minima separately.

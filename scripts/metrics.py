@@ -258,18 +258,24 @@ def table(cfg: dict, tags, base=None, rows=None):
     rows = rows or [analyse(cfg, t) for t in tags]
     base_row = next((r for r in rows if r["tag"] == base), None)
     lines = []
-    lines.append("| tag | S21max | S21min | ripple | Dmin | f(Dmin) | S11w | f(S11w) | S41w | f(S41w) | m7 | band MHz | tC | pass |")
-    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    lines.append("| tag | S21max | S21min | ripple | Dmin | f(Dmin) | S11w | f(S11w) | S41w | f(S41w) | m_up | m_low | m7 | binding | band MHz | tC | pass |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
-        lines.append("| %s | %.3f | %.3f | %.3f | %.3f | %.2f | %.3f | %.2f | %.3f | %.2f | %.4f | %.1f | %d | %d/7 |" % (
+        m_up = r.get("margin_nominal_up", NAN)
+        m_low = r.get("margin_nominal_low", NAN)
+        lines.append("| %s | %.3f | %.3f | %.3f | %.3f | %.2f | %.3f | %.2f | %.3f | %.2f | %+.4f | %+.4f | %.4f | %s | %.1f | %d | %d/7 |" % (
             r["tag"], r["s21max"], r["s21min"], r["ripple"], r["dmin"], r["f_dmin"],
             r["s11w"], r["f_s11w"], r["s41w"], r["f_s41w"],
-            r.get("margin_nominal", NAN), r["band"], r["tC"], r["pass_count"]))
+            m_up, m_low, r.get("margin_nominal", NAN),
+            "upper" if m_up < m_low else "lower",
+            r["band"], r["tC"], r["pass_count"]))
     lines.append("")
     lines.append("  pass = 7 checks (ripple<=1.40, Dmin>=18, S11w<=-20, S41w<=-25, m7>=0.30,"
                  " band>=2600 MHz, tC==0); thresholds live in targets: of the config.")
-    lines.append("  m7 = two-sided margin on the nominal window [-7.00,-5.00] dB;"
-                 " m5 (strict window [-6.70,-5.30]) is in the JSON as margin_strict.")
+    lines.append("  m_up = -5.00 - S21max, m_low = S21min + 7.00, m7 = min(m_up, m_low).")
+    lines.append("  m7 >= 0.30 <=> S21 inside [-6.70,-5.30] <=> m5 = m7 - 0.30 >= 0"
+                 " (strict window JSON key margin_strict). The binding side is the one"
+                 " that must move to buy margin.")
     if base_row:
         lines.append("")
         lines.append("| tag | dRipple | dDmin | dS11 | dS41 | dBand MHz | dMargin(m7) | dS41@2.10 | dDmin@2.12 |")

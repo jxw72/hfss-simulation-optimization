@@ -40,7 +40,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from metrics import load_config  # noqa: E402
 
-LOG_SEC_RE = re.compile(r"sec\s*(\d+)\s*wo\s*=\s*(-?\d+\.?\d*)\s*gap\s*=\s*(-?\d+\.?\d*)")
+# the line `build()` actually prints, e.g.
+#   sec2 -> w=2.106 wo=2.291 L=22.061 (upper strip spans y 1.238..3.344, gap=0.185)
+#   sec3 -> w=2.250 wo=4.013 (upper strip spans y 2.888..5.138)      <- no gap=
+# The first version of this regex expected `sec1 wo=... gap=...` and matched nothing,
+# which made every log cross-check silently pass with no data (found in round 22).
+# The gap field is optional because the builder omits it for some sections, so w and
+# wo are the values to rely on and `c = wo - w` is recomputed rather than trusted.
+LOG_SEC_RE = re.compile(
+    r"sec\s*(\d+)\s*->\s*w\s*=\s*(-?\d+\.?\d*)\s+wo\s*=\s*(-?\d+\.?\d*)"
+    r"(?:[^)\n]*?gap\s*=\s*(-?\d+\.?\d*))?")
 TOL = 1e-3
 
 
@@ -90,14 +99,21 @@ def audit_tag(cfg, tag, entry):
 
 
 def parse_log(path):
-    """{section index: gap from the build log}"""
+    """{section index: gap from the build log}; sections without a gap field are absent."""
+    return {i: row["gap"] for i, row in parse_log_full(path).items()
+            if row.get("gap") is not None}
+
+
+def parse_log_full(path):
+    """{section index: {w, wo, gap}} — the values the model was actually built with."""
     out = {}
     try:
         text = open(path, encoding="utf-8", errors="ignore").read()
     except OSError:
         return out
     for m in LOG_SEC_RE.finditer(text):
-        out[int(m.group(1))] = float(m.group(3))
+        out[int(m.group(1))] = dict(w=float(m.group(2)), wo=float(m.group(3)),
+                                    gap=None if m.group(4) is None else float(m.group(4)))
     return out
 
 

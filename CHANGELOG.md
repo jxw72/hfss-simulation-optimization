@@ -1,11 +1,62 @@
 # Changelog
 
+## v1.2 — 2026-11-27
+
+Round-22 field fixes. Both were found by running the gates on fresh data, and both
+would have produced a *silently wrong* batch rather than an error.
+
+* **`geometry_check.py`** — `LOG_SEC_RE` matched none of the lines `stage_c_term.py`
+  actually prints (`sec2 -> w=2.106 wo=2.291 L=22.061 (... gap=0.185)`), so every
+  `--log` cross-check had been passing on an empty parse. Regex rewritten; new
+  `parse_log_full()` returns `{sec: {w, wo, gap}}`; `gap` is optional because
+  section 3 prints no `gap=` field. Suite is now **16/16**.
+* **`tests/run_regression.py`** — new `check_geometry_log` built from a literal
+  sample of the real build line, asserting three sections, the values, and the
+  missing-gap case.
+* **`references/lessons-learned.md`** — L24 (a parser that matches nothing looks
+  like a pass; assert the count) and L25 (`Ltot` right does not mean the geometry
+  is right; `wo` does not enter the length, so a length guard cannot catch a wrong
+  `wo` — assert the three `sec N -> w=... wo=...` lines instead).
+
+## v1.1 — 2026-11-26
+
+Round-22 corrections. The round-21 report had a bookkeeping defect: one margin
+column with no statement of which side binds, and a worst-S41 frequency that was
+right for the baseline but wrong for one candidate. Fixed in code, tests and docs
+so the next round cannot repeat it. Details: `wideband-coupler-project/R21_ERRATA.md`.
+
+* **`metrics.py`** — table now prints `m_up`, `m_low`, `m7`, `m5` and a `binding`
+  column, plus the legend `m7 ≥ 0.30 ⇔ S21 ⊂ [−6.70,−5.30] ⇔ m5 = m7 − 0.30 ≥ 0`.
+  `margin_strict` documented as `min(−5.30 − S21max, S21min + 6.70)`; the reference
+  doc had `−6.70` on the upper bound (typo, fixed here).
+* **`discrete_worst.py`** — new. Worst S41/S11 taken as the **largest dB among the
+  measured points**, with the frequency, plus geometry attribution: it interpolates
+  every candidate's S4P at the same 11 points and reports the fit gap, so a
+  copy-paste slip between c1/c2/D08u05 records is caught instead of published.
+* **`tests/run_regression.py`** — two new checks: margin algebra (`m7 = min(m_up,
+  m_low)`, `m5 = m7 − 0.30`) and discrete worst-with-frequency including the
+  `R21_c1` 0.88/2.11 GHz tie. Suite is **15/15** (16/16 from v1.2).
+* **`references/sparameter-analysis.md`** — two-sided margin section with the
+  full 16-row recomputed table, and the "measured points are the evidence" rule.
+* **`references/lessons-learned.md`** — L13 tightened (the 0.30 shift is exact,
+  never subtract twice); new L19 (a worst point can be a tie), L20 (`wo1` up is
+  *less* overlap, not more coupling), L21 (screen-to-strict gain is not
+  transferable, up to 0.168 dB), L22 (pay a length change back where it does not
+  confound the answer), L23 (`feed_w` had never been swept — 112 occurrences, all
+  1.60 mm).
+* **`references/convergence.md`** — why a Discrete re-check at the strict grid
+  nodes is meaningful (interpolating vs discrete sweep) and why it still is not a
+  mesh test; plus the `export_touchstone` → `get_solution_data` fallback evidence.
+* **`SKILL.md`** — rules 6–7 and gate 8 now carry the margin definition and the
+  discrete-worst rule; script map has 15 entries.
+* **`VERIFICATION.md`** — the new rows for v1.1 checks.
+
 ## v1.0 — 2026-11-25
 
 First release, built from 21 real optimisation rounds and the round-20/21
 archive. Everything below was executed against real data in this workspace.
 
-### Added — scripts (14)
+### Added — scripts (15)
 
 | script | function | state |
 |---|---|---|

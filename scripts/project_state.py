@@ -96,9 +96,16 @@ def check(cfg, st) -> list:
         if not os.path.exists(s4p_path(cfg, tag)):
             probs.append("frozen baseline s4p missing: %s" % tag)
     for name in ("PROJECT_STATE.md", "BASELINES.json", "PARETO_CANDIDATES.json",
-                 "ARTIFACT_INDEX.json", "OPTIMIZATION_HISTORY.md"):
+                 "ARTIFACT_INDEX.json", "OPTIMIZATION_HISTORY.md",
+                 "DESIGN_SPEC.md", "PARAMETER_MAP.md", "NEXT_TASK.md"):
         if not os.path.exists(os.path.join(st["archive"], name)):
             probs.append("archive file missing: %s" % name)
+    # optional, but if the project keeps an errata / history note it must exist and
+    # not contradict the state block
+    for name in ("R21_ERRATA.md", "FEED_HISTORY.md"):
+        p = os.path.join(st["archive"], name)
+        if os.path.exists(p) and os.path.getsize(p) < 200:
+            probs.append("archive note looks empty: %s" % name)
     par = st.get("pareto") or {}
     for tag in (par.get("tags") or {}):
         if not os.path.exists(s4p_path(cfg, tag)):

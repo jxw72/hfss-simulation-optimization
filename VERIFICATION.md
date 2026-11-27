@@ -25,7 +25,11 @@ claim it was.
 | dry-run command building | `scripts\hfss_runner.py --tag T22_fw15 --args "--feed-w 1.50"` | prints the exact `stage_c_term.py` command, no AEDT started, exit 0 |
 | environment probe | `scripts\env_check.py` | python 3.12.9, numpy 2.3.5, matplotlib 3.10.7, `ansys.aedt.core` 1.9.0, AEDT 2024 R2 found → solver mode |
 | end-to-end offline demo | `examples\demo_offline.py` | prints the table and Pareto front, writes `demo_report.md` |
-| the whole suite | `tests\run_regression.py` | **13/13 PASS** → `_out/regression.md` |
+| the whole suite | `tests\run_regression.py` | **15/15 PASS** → `_out/regression.md` |
+| margin algebra (v1.1) | `tests\run_regression.py` check 4 | `m7 = min(−5−S21max, S21min+7)` and `m5 = m7 − 0.30` to 2e−4 for three tags; binding side = lower for all three |
+| discrete worst + attribution (v1.1) | `scripts\discrete_worst.py --dir out --pattern "disc_R21d_*"` | D08u05 lo −24.398 dB @ 0.88 GHz; c1 tie −24.437 @ 0.88 vs −24.440 @ 2.11; every record fits its own candidate best (fit gap 0.02–0.25 dB) |
+| build-log parser (v1.2) | `tests
+un_regression.py` check 5 | three sections parsed from the real `sec N -> w=... wo=...` line; sec3's missing `gap=` handled; `LOG_SEC_RE` previously matched nothing |
 | skill registration | robocopy into `%USERPROFILE%\.dsh\skills\` | appears in the session skill catalog as `hfss-simulation-optimization` |
 | historical-data attribution | `out\r20_disc.json` vs `out\r21_disc.json` | legacy discrete record has `reference = "R20_D08_ds0025"`, single band 2.08–2.18; D08u05 has its own 3-band record |
 
@@ -48,3 +52,5 @@ claim it was.
 2. Bandwidth edges are interpolated crossings, so they are only as accurate as
    the 10 MHz sweep step. Report them to 0.1 MHz, never as integers in a
    comparison table where the difference is a few MHz.
+| independent-mesh discrete (v1.3, round 22) | `run_r22d.sh` + `discrete_worst.py` | 4 bands re-adapted from a clean copy (no `.aedtresults`); worst S41 agreed with the interpolated sweep within 0.009 dB, Dmin within 0.007 dB, so the +0.101 dB Dmin gain is not a mesh artifact |
+| `--only-sweep` guard (v1.3) | `scripts/discrete_check.py` | deletes the shipped interpolating sweep before adding the Discrete one, so `analyze_setup` cannot silently re-solve 311 points first |

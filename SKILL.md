@@ -43,6 +43,12 @@ holds `config/`, `BASELINES.json` and the docs):
 `PROJECT_STATE.md` → `DESIGN_SPEC.md` → `PARAMETER_MAP.md` →
 `OPTIMIZATION_HISTORY.md` → `NEXT_TASK.md`. Only then propose work.
 
+Two optional notes repay a look when they exist: `R21_ERRATA.md` (a worked
+example of correcting a published evaluation — margin definition, extremum
+frequency tie, discrete-data attribution) and `FEED_HISTORY.md` (what the feed
+line actually did across rounds; it is the file that stops you re-solving a
+bracket that was already closed).
+
 If `--check` fails, fix the archive *before* touching geometry. A stale baseline
 pointer is how a round silently optimizes the wrong structure.
 
@@ -63,12 +69,22 @@ pointer is how a round silently optimizes the wrong structure.
    geometry; a delta taken at the old `f_worst` is a number about nothing.
 5. **D = S21 − S41 at the same frequency, then take the minimum.** Mixing
    minima from different frequencies overstates directivity.
-6. **Discrete-vs-interpolating on the same mesh is interpolation error only.**
+6. **Coupling margin is two-sided and must be shown both ways.** With the
+   original window W = [−7, −5] dB:
+   `m_up = −5 − S21max`, `m_low = S21min + 7`, `m7 = min(m_up, m_low)`.
+   Acceptance `m7 ≥ 0.30` ⇔ `S21 ⊂ [−6.70, −5.30]` ⇔ `m5 = m7 − 0.30 ≥ 0`.
+   Report `m_up`, `m_low` and which side binds — never a single number, and
+   never subtract 0.30 twice (`metrics.py` prints all three columns).
+7. **For a discrete sweep, worst = largest dB among the measured points, with
+   its frequency** (`discrete_worst.py`). Interpolate first only for the
+   311-point adaptive sweep. A peak between two discrete points is not resolved
+   and must not be quoted as a value.
+8. **Discrete-vs-interpolating on the same mesh is interpolation error only.**
    It does not prove mesh independence. Say which one you measured.
-7. **No invented numbers.** If a metric was not computed from an S4P, it does
+9. **No invented numbers.** If a metric was not computed from an S4P, it does
    not go in the report. Report the gap, not a plausible value.
-8. **Keep the whole Pareto set.** "Met 6 of 7 targets" is not an optimization
-   criterion and neither is an undisclosed weighted sum.
+10. **Keep the whole Pareto set.** "Met 6 of 7 targets" is not an optimization
+    criterion and neither is an undisclosed weighted sum.
 
 ## 3. Standard round (10 gates)
 
@@ -76,12 +92,12 @@ pointer is how a round silently optimizes the wrong structure.
 |---|---|---|---|
 | 1 | confirm baseline | `project_state.py --check`, compare `baselines.current` with the task book | same tag, same grade |
 | 2 | confirm port map & definitions | `DESIGN_SPEC.md` §2–3 | S21 = coupled, S41 = isolated, window & band rule unchanged |
-| 3 | geometry audit | `geometry_check.py --geom <geom.json>` | `c = wo − w` per section, plan-view clear, layer metal gap 0.300 |
+| 3 | geometry audit | `geometry_check.py --config <cfg> --geom <geom.json>`; `r22_geom.py`-style log check | `c = wo − w` per section, plan-view clear, layer metal gap 0.300; the build log must yield **3** sections with the intended `wo` (length alone cannot catch a wrong `wo`) |
 | 4 | candidate generation | one variable per candidate, physically motivated | no blind grid |
 | 5 | screen solve | `hfss_runner.py --execute` (dry run first) | s4p > 100 KB, no `SOLVE FAILED` |
 | 6 | convergence | `convergence_check.py --config <cfg> <tags>` | ≥3 consecutive, not max-passes |
 | 7 | metrics | `metrics.py --config <cfg> --json <out> <tags>` | window/probes/band from config |
-| 8 | extremum re-search | see report §3 table (f_dmin/f_s11w/f_s41w) | worst frequency recorded even if it moved |
+| 8 | extremum re-search | `metrics.py` f(Dmin)/f(S11w)/f(S41w); `discrete_worst.py` for measured points | worst value **and** its frequency recorded even if it moved; ties named |
 | 9 | strict + discrete | strict for finalists; 3 bands × 11 points for the baseline and finalists | discrete Δ printed, method declared |
 | 10 | compare, report, update state | `pareto.py`, `plotting.py`, `report_generator.py`, then PROJECT_STATE / BASELINES / HISTORY | deltas vs the *strict* baseline |
 
@@ -106,6 +122,7 @@ only enforces that the gates were actually executed.
 | `check_s4p.py` | passivity (σ_max) and reciprocity per file | `--config --tags ... --json` |
 | `replay_check.py` | regression: recompute vs archived numbers | `--golden FILE --tol` |
 | `discrete_check.py` | Discrete sweep vs interpolating S4P (needs AEDT) | `--src --work --start --stop --num --tag --reference` |
+| `discrete_worst.py` | worst S41/S11 **from measured points**, with frequency, plus which geometry a record came from | `--dir out --pattern "disc_*" --config CFG [--attribute TAG...]` |
 
 Every script is standalone (`python scripts/x.py --help`), imports only the
 sibling modules, and needs numpy (+ matplotlib for plots, PyYAML for configs).
